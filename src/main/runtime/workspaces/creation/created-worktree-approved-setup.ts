@@ -1,10 +1,21 @@
 import { projectGroupIdFromRepoId } from '../../../../shared/folder-workspaces/folder-workspace-worktree'
 import { projectGroupHookOwner } from '../../../../shared/workspace-setup/hooks/workspace-hook-owner'
 import { isFolderRepo } from '../../../../shared/repository/repo-kind'
-import { isRepoOnCatalogHost } from '../../../../shared/execution-host/execution-host'
+import {
+  isRepoOnCatalogHost,
+  LOCAL_EXECUTION_HOST_ID
+} from '../../../../shared/execution-host/execution-host'
 import { scopeHooksToRepoKind } from '../../../../shared/folder-workspaces/folder-workspace-hooks'
 import { getSetupRunnerCommandPlatformForPath } from '../../../../shared/agent-launch/startup/setup-runner-command'
-import type { RunApprovedWorktreeSetupResult } from '../../../../shared/worktree/create-types'
+import type {
+  RunApprovedWorktreeSetupArgs,
+  RunApprovedWorktreeSetupResult
+} from '../../../../shared/worktree/create-types'
+import { readWorktreeMetaForHost } from '../../../persistence/host-qualified-worktree-meta'
+import {
+  buildChainedTaskFolderSetupScript,
+  resolveTrustedCompanionSetupSteps
+} from '../task-folder/companion-setup-script'
 import {
   getDefaultTabsLaunch,
   getEffectiveHooksFromConfig
@@ -29,7 +40,10 @@ type ApprovedSetupRuntime = {
     requiredHostId?: undefined,
     options?: { matchFolders?: boolean }
   ) => Promise<Pick<Worktree, 'id' | 'repoId' | 'path' | 'displayName'>>
-  requireStore: () => Pick<RuntimeStore, 'getRepo' | 'getSettings' | 'getProjectGroups'>
+  requireStore: () => Pick<
+    RuntimeStore,
+    'getRepo' | 'getSettings' | 'getProjectGroups' | 'getWorktreeMetaForHost'
+  >
   provisionManagedWorktreeTerminals: (
     args: WorktreeTerminalProvisioningArgs
   ) => Promise<{ failed?: true }>
@@ -37,12 +51,12 @@ type ApprovedSetupRuntime = {
 
 /**
  * Start setup and default-tab commands a create skipped, once the user approved this worktree's
- * own content. Re-hashes first, so only the approved bytes run.
+ * own content and each companion repo's. Re-hashes first, so only the approved bytes run.
  */
 export async function runApprovedCreatedWorktreeSetup(
   runtime: ApprovedSetupRuntime,
   worktreeSelector: string,
-  approvedSetupHash: string,
+  approved: Pick<RunApprovedWorktreeSetupArgs, 'approvedSetupHash' | 'approvedSetupHashes'>,
   options: { wslUserAct?: true } = {}
 ): Promise<RunApprovedWorktreeSetupResult> {
   const worktree = await runtime.showManagedWorktree(worktreeSelector, undefined, {
@@ -60,11 +74,32 @@ export async function runApprovedCreatedWorktreeSetup(
     return { status: 'not_configured' }
   }
   const yamlHooks = scopeHooksToRepoKind(repo, await loadHooksAsync(hooksRoot))
-  const mismatch = checkCreatedWorktreeSetupTrust(repo, yamlHooks, 'run', { approvedSetupHash })
+  const mismatch = checkCreatedWorktreeSetupTrust(repo, yamlHooks, 'run', approved)
   if (mismatch) {
     return { status: 'mismatch', setupTrustMismatch: mismatch }
   }
-  const setupScript = getEffectiveHooksFromConfig(repo, yamlHooks)?.scripts.setup
+  // A create fails closed on a companion's unapproved setup, so its review must be able to run it.
+  const members = storedRepo
+    ? readWorktreeMetaForHost(store, worktree.id, LOCAL_EXECUTION_HOST_ID)?.taskFolderMembers
+    : undefined
+  const companions =
+    storedRepo && members?.length
+      ? await resolveTrustedCompanionSetupSteps({
+          anchorRepo: storedRepo,
+          anchorCheckoutPath: worktree.path,
+          members,
+          setupDecision: 'run',
+          approved,
+          getRegisteredMemberRepo: (memberRepoId) => store.getRepo(memberRepoId)
+        })
+      : { steps: [] }
+  if (companions.untrustedMismatch) {
+    return { status: 'mismatch', setupTrustMismatch: companions.untrustedMismatch }
+  }
+  const setupScript = buildChainedTaskFolderSetupScript({
+    anchorScript: getEffectiveHooksFromConfig(repo, yamlHooks)?.scripts.setup,
+    companionSteps: companions.steps
+  })
   const setup = setupScript
     ? await createSetupRunnerScript(
         repo,

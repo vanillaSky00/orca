@@ -134,7 +134,16 @@ export const WorktreeShow = lazyZodSchema(() =>
 
 export const WorktreeRunApprovedSetup = lazyZodSchema(() =>
   WorktreeSelector.extend({
-    approvedSetupHash: z.string().min(1).max(128)
+    approvedSetupHash: z.string().min(1).max(128),
+    // Lenient like create's list: a malformed entry never matches, so it is dropped rather than refused.
+    approvedSetupHashes: z
+      .array(z.unknown())
+      .transform((hashes) =>
+        hashes
+          .filter((hash): hash is string => typeof hash === 'string' && hash.length <= 128)
+          .slice(0, 64)
+      )
+      .optional()
   })
 )
 

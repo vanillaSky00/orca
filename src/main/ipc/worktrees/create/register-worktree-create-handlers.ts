@@ -190,9 +190,18 @@ export function registerWorktreeCreateHandlers(
     'worktrees:runApprovedSetup',
     (_event, args: RunApprovedWorktreeSetupArgs): Promise<RunApprovedWorktreeSetupResult> =>
       // A click on the trust prompt is the user's act, so it may start the repo's WSL distro.
-      runApprovedCreatedWorktreeSetup(runtime, `id:${args.worktreeId}`, args.approvedSetupHash, {
-        wslUserAct: true
-      })
+      runApprovedCreatedWorktreeSetup(
+        runtime,
+        `id:${args.worktreeId}`,
+        {
+          approvedSetupHash: args.approvedSetupHash,
+          // Only a string list may match: a stray string would match by substring.
+          approvedSetupHashes: Array.isArray(args.approvedSetupHashes)
+            ? args.approvedSetupHashes.filter((hash) => typeof hash === 'string')
+            : undefined
+        },
+        { wslUserAct: true }
+      )
   )
 
   ipc.handle(

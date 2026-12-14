@@ -43,7 +43,12 @@ export type SetupDecision = 'inherit' | 'run' | 'skip'
 export type SetupTrustMismatch = { contentHash: string; scriptContent: string }
 
 /** Run a created worktree's setup and default-tab commands the user approved after its create skipped them. */
-export type RunApprovedWorktreeSetupArgs = { worktreeId: string; approvedSetupHash: string }
+export type RunApprovedWorktreeSetupArgs = {
+  worktreeId: string
+  approvedSetupHash: string
+  /** Other content approved for this workspace, such as a companion repo's setup. Older hosts ignore it. */
+  approvedSetupHashes?: string[]
+}
 
 export type RunApprovedWorktreeSetupResult =
   // `unsupported`: the client's host predates the operation.

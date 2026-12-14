@@ -6,6 +6,10 @@ import { showHookSkippedWarningToast } from '@/runtime/repo-hooks/hook-script-co
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { runtimeEnvironmentSupportsCapability } from '@/runtime/rpc/compatibility/runtime-capability-proof'
 import { toRuntimeWorktreeSelector } from '@/runtime/rpc/targets/runtime-worktree-selector'
+import {
+  approvedOrcaHookContentHashes,
+  MAX_APPROVED_ORCA_HOOK_HASHES
+} from '../../../../../../shared/workspace-setup/hooks/orca-hook-trust-entries'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import {
@@ -52,7 +56,8 @@ type CreatedWorktreeSetupReview = {
 
 function reviewCreatedWorktreeSetup(
   review: CreatedWorktreeSetupReview,
-  scriptContent: string
+  scriptContent: string,
+  approvedInReview: readonly string[] = []
 ): void {
   void (async () => {
     const approval = await confirmCreatedWorktreeSetupContent(
@@ -64,16 +69,24 @@ function reviewCreatedWorktreeSetup(
       review.context
     )
     if (approval.decision !== 'run' || approval.approvedContentHash === undefined) {
-      showSetupSkippedToast(review, scriptContent)
+      showSetupSkippedToast(review, scriptContent, 'declined', approvedInReview)
       return
     }
+    const approvedHash = approval.approvedContentHash
+    const approved = [...new Set([...approvedInReview, approvedHash])]
     const outcome = await runApprovedWorktreeSetup(review.target, {
       worktreeId: review.worktreeId,
-      approvedSetupHash: approval.approvedContentHash
+      approvedSetupHash: approvedHash,
+      approvedSetupHashes: otherApprovedSetupHashes(review, approved, approvedHash)
     })
     if (outcome.status === 'mismatch') {
-      // The file changed again after the review; offer the new content rather than run the old.
-      showSetupSkippedToast(review, outcome.setupTrustMismatch.scriptContent, 'changed-again')
+      const next = outcome.setupTrustMismatch
+      // A multi-repo workspace returns each repo's unapproved setup in turn; review it too.
+      if (!approved.includes(next.contentHash) && approved.length < MAX_APPROVED_ORCA_HOOK_HASHES) {
+        reviewCreatedWorktreeSetup(review, next.scriptContent, approved)
+      } else {
+        showSetupSkippedToast(review, next.scriptContent, 'changed-again', approved)
+      }
     } else if (outcome.status === 'unsupported') {
       toast.warning(
         translate(
@@ -88,10 +101,25 @@ function reviewCreatedWorktreeSetup(
   })
 }
 
+/** The repo's stored approvals plus this review's, as a create sends them, so approved parts are not asked again. */
+function otherApprovedSetupHashes(
+  review: CreatedWorktreeSetupReview,
+  approvedInReview: readonly string[],
+  approvedHash: string
+): string[] {
+  const trusted = approvedOrcaHookContentHashes(
+    review.getState().trustedOrcaHooks,
+    review.repoId,
+    'setup'
+  )
+  return [...new Set([...trusted, ...approvedInReview])].filter((hash) => hash !== approvedHash)
+}
+
 function showSetupSkippedToast(
   review: CreatedWorktreeSetupReview,
   scriptContent: string,
-  reason: 'declined' | 'changed-again' = 'declined'
+  reason: 'declined' | 'changed-again',
+  approvedInReview: readonly string[]
 ): void {
   showHookSkippedWarningToast({
     message:
@@ -106,7 +134,7 @@ function showSetupSkippedToast(
           ),
     action: {
       label: translate('worktree.setupTrust.reviewAction', 'Review setup'),
-      onClick: () => reviewCreatedWorktreeSetup(review, scriptContent)
+      onClick: () => reviewCreatedWorktreeSetup(review, scriptContent, approvedInReview)
     }
   })
 }
@@ -125,7 +153,10 @@ async function runApprovedWorktreeSetup(
     return supported
       ? callRuntimeRpc<RunApprovedWorktreeSetupResult>(target, 'worktree.runApprovedSetup', {
           worktree: toRuntimeWorktreeSelector(args.worktreeId),
-          approvedSetupHash: args.approvedSetupHash
+          approvedSetupHash: args.approvedSetupHash,
+          ...(args.approvedSetupHashes?.length
+            ? { approvedSetupHashes: args.approvedSetupHashes }
+            : {})
         })
       : { status: 'unsupported' }
   }

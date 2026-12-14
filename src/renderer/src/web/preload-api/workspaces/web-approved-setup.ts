@@ -16,6 +16,7 @@ export async function runApprovedSetupOnWebHost(
   }
   return callRuntimeResult<RunApprovedWorktreeSetupResult>('worktree.runApprovedSetup', {
     worktree: toRuntimeWorktreeSelector(args.worktreeId),
-    approvedSetupHash: args.approvedSetupHash
+    approvedSetupHash: args.approvedSetupHash,
+    ...(args.approvedSetupHashes?.length ? { approvedSetupHashes: args.approvedSetupHashes } : {})
   })
 }
