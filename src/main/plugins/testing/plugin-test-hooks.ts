@@ -6,12 +6,17 @@
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import type { LoadHookSync, ResolveHookSync } from 'node:module'
 import { posix, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { pathInsidePluginRoot } from '../../../shared/plugins/artifacts/plugin-root-containment'
 import { isPluginWorkerSourcePath } from '../../../shared/plugins/frames/plugin-frame-source-modules'
 import { parseJsonWithoutByteOrderMark } from '../../../shared/text/byte-order-mark'
-import { resolvePluginModuleSpecifier } from '../panels/frame-serving/plugin-frame-module-resolution'
+import {
+  resolvePluginModuleSpecifier,
+  resolvePluginModuleSpecifierSync,
+  type PluginModuleSpecifierResolution
+} from '../panels/frame-serving/plugin-frame-module-resolution'
 import { formatPluginTranspileFailure } from '../panels/source-transpilation/plugin-source-transpile-failure'
 import { transpilePluginSource } from '../panels/source-transpilation/plugin-source-transpiler'
 import { pluginModuleCandidatePaths } from '../source-loading/plugin-module-candidate-paths'
@@ -82,6 +87,32 @@ if (workerEntry) {
   workerModules.add(workerEntry)
 }
 
+/** A worker's relative import Node can't find, by Orca's extension rules; rethrows when none fits. */
+function resolveWorkerFallback(
+  specifier: string,
+  context: ResolveContext,
+  error: unknown
+): ResolveResult {
+  if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
+    throw error
+  }
+  const target = new URL(specifier, context.parentURL)
+  const found = pluginModuleCandidatePaths(target.pathname.replace(/\/$/, ''))
+    .map((candidate) => Object.assign(new URL(target.href), { pathname: candidate }))
+    .find((url) => pluginRelativePath(url.href) !== null && isFile(fileURLToPath(url)))
+  if (!found) {
+    throw error
+  }
+  return { url: found.href, shortCircuit: true }
+}
+
+function addWorkerModule<T extends { url: string }>(result: T): T {
+  if (pluginRelativePath(result.url) !== null) {
+    workerModules.add(result.url)
+  }
+  return result
+}
+
 async function resolveWorkerImport(
   specifier: string,
   context: ResolveContext,
@@ -90,39 +121,44 @@ async function resolveWorkerImport(
   if (isOrcaSpecifier(specifier)) {
     throw new Error(pluginWorkerOrcaImportMessage(specifier))
   }
-  let result: ResolveResult
   try {
-    result = await nextResolve(specifier, context)
+    return addWorkerModule(await nextResolve(specifier, context))
   } catch (error) {
-    if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
-      throw error
-    }
-    const target = new URL(specifier, context.parentURL)
-    const found = pluginModuleCandidatePaths(target.pathname.replace(/\/$/, ''))
-      .map((candidate) => Object.assign(new URL(target.href), { pathname: candidate }))
-      .find((url) => pluginRelativePath(url.href) !== null && isFile(fileURLToPath(url)))
-    if (!found) {
-      throw error
-    }
-    result = { url: found.href, shortCircuit: true }
+    return addWorkerModule(resolveWorkerFallback(specifier, context, error))
   }
-  if (pluginRelativePath(result.url) !== null) {
-    workerModules.add(result.url)
-  }
-  return result
 }
 
-export async function resolve(
+function resolveWorkerImportSync(
   specifier: string,
   context: ResolveContext,
-  nextResolve: NextResolve
-): Promise<ResolveResult> {
+  nextResolve: Parameters<ResolveHookSync>[2]
+): ReturnType<ResolveHookSync> {
+  if (isOrcaSpecifier(specifier)) {
+    throw new Error(pluginWorkerOrcaImportMessage(specifier))
+  }
+  try {
+    return addWorkerModule(nextResolve(specifier, context))
+  } catch (error) {
+    return addWorkerModule(resolveWorkerFallback(specifier, context, error))
+  }
+}
+
+type ResolveRoute =
+  | { kind: 'done'; result: ResolveResult }
+  | { kind: 'worker' }
+  | { kind: 'plugin'; from: string }
+  | { kind: 'node' }
+
+function resolveRoute(specifier: string, context: ResolveContext): ResolveRoute {
   const orcaFile = ORCA_FILES[specifier]
   if (orcaFile) {
-    return { url: new URL(orcaFile, import.meta.url).href, shortCircuit: true }
+    return {
+      kind: 'done',
+      result: { url: new URL(orcaFile, import.meta.url).href, shortCircuit: true }
+    }
   }
   if (context.parentURL && workerModules.has(context.parentURL)) {
-    return resolveWorkerImport(specifier, context, nextResolve)
+    return { kind: 'worker' }
   }
   const parent = context.parentURL ? pluginRelativePath(context.parentURL) : null
   // Only a plugin's own module imports by Orca's rules; the entry point's parent is a folder.
@@ -131,16 +167,24 @@ export async function resolve(
   // Tests may import any package Node can; plugin sources get Orca's rules, so a test fails where
   // Orca would refuse the import.
   if (from === null || specifier.startsWith('node:') || (TEST_FILE.test(from) && !relativeImport)) {
-    return nextResolve(specifier, context)
+    return { kind: 'node' }
   }
-  const resolution = await resolvePluginModuleSpecifier(from, specifier, async (candidate) =>
-    isFile(`${pluginRoot}${sep}${candidate.split(posix.sep).join(sep)}`)
-  )
+  return { kind: 'plugin', from }
+}
+
+const isPluginFile = (candidate: string): boolean =>
+  isFile(`${pluginRoot}${sep}${candidate.split(posix.sep).join(sep)}`)
+
+/** The file a plugin source's import names; null when Node resolves it as written. */
+function pluginImportResult(
+  from: string,
+  resolution: PluginModuleSpecifierResolution
+): ResolveResult | null {
   if (resolution.kind === 'refuse') {
     throw new Error(`${from}: ${resolution.reason}`)
   }
   if (resolution.kind === 'keep') {
-    return nextResolve(specifier, context)
+    return null
   }
   const [pathPart] = resolution.specifier.split(/[?#]/, 1)
   const suffix = resolution.specifier.slice(pathPart.length)
@@ -151,26 +195,81 @@ export async function resolve(
   }
 }
 
-export async function load(url: string, context: unknown, nextLoad: NextLoad): Promise<LoadResult> {
+/** For `module.register` (Node before `module.registerHooks`). */
+export async function resolve(
+  specifier: string,
+  context: ResolveContext,
+  nextResolve: NextResolve
+): Promise<ResolveResult> {
+  const route = resolveRoute(specifier, context)
+  if (route.kind === 'done') {
+    return route.result
+  }
+  if (route.kind === 'worker') {
+    return resolveWorkerImport(specifier, context, nextResolve)
+  }
+  if (route.kind === 'node') {
+    return nextResolve(specifier, context)
+  }
+  const resolution = await resolvePluginModuleSpecifier(route.from, specifier, async (candidate) =>
+    isPluginFile(candidate)
+  )
+  return pluginImportResult(route.from, resolution) ?? nextResolve(specifier, context)
+}
+
+/** For `module.registerHooks`: the same resolution, in the importing thread. */
+export const resolveSync: ResolveHookSync = (specifier, context, nextResolve) => {
+  const route = resolveRoute(specifier, context)
+  if (route.kind === 'done') {
+    return route.result
+  }
+  if (route.kind === 'worker') {
+    return resolveWorkerImportSync(specifier, context, nextResolve)
+  }
+  if (route.kind === 'node') {
+    return nextResolve(specifier, context)
+  }
+  const resolution = resolvePluginModuleSpecifierSync(route.from, specifier, isPluginFile)
+  return pluginImportResult(route.from, resolution) ?? nextResolve(specifier, context)
+}
+
+type PluginSourceLoad = { path: string; worker: boolean }
+
+/** A plugin file Orca's loader transforms; null when Node loads it as it is. */
+function pluginSourceLoad(url: string): PluginSourceLoad | null {
   const path = pluginRelativePath(url)
   if (path !== null && workerModules.has(url)) {
+    return isPluginWorkerSourcePath(path) ? { path, worker: true } : null
+  }
+  return path !== null && SOURCE_EXTENSION.test(path) ? { path, worker: false } : null
+}
+
+function loadPluginSource({ path, worker }: PluginSourceLoad, source: string): LoadResult {
+  if (worker) {
     // Why ESM: Orca's worker host loads `.ts` as a module whatever package.json says.
-    return isPluginWorkerSourcePath(path)
-      ? {
-          format: 'module',
-          source: transformPluginSource(path, await readFile(fileURLToPath(url), 'utf8')),
-          shortCircuit: true
-        }
-      : nextLoad(url, context)
+    return { format: 'module', source: transformPluginSource(path, source), shortCircuit: true }
   }
-  if (path === null || !SOURCE_EXTENSION.test(path)) {
-    return nextLoad(url, context)
-  }
-  const transpiled = transpilePluginSource(path, await readFile(fileURLToPath(url), 'utf8'))
+  const transpiled = transpilePluginSource(path, source)
   if (!transpiled.ok) {
     throw new SyntaxError(formatPluginTranspileFailure(path, transpiled.message))
   }
   return { format: 'module', source: transpiled.code, shortCircuit: true }
+}
+
+/** For `module.register` (Node before `module.registerHooks`). */
+export async function load(url: string, context: unknown, nextLoad: NextLoad): Promise<LoadResult> {
+  const source = pluginSourceLoad(url)
+  return source
+    ? loadPluginSource(source, await readFile(fileURLToPath(url), 'utf8'))
+    : nextLoad(url, context)
+}
+
+/** For `module.registerHooks`: the same loading, in the importing thread. */
+export const loadSync: LoadHookSync = (url, context, nextLoad) => {
+  const source = pluginSourceLoad(url)
+  return source
+    ? loadPluginSource(source, readFileSync(fileURLToPath(url), 'utf8'))
+    : nextLoad(url, context)
 }
 
 // `orca plugin check` imports this bundle for its static editor check; Node's hooks ignore it.

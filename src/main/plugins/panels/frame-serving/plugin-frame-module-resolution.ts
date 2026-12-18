@@ -27,16 +27,13 @@ function relativeSpecifier(fromPath: string, toPath: string): string {
   return specifier.split('/').map(encodeURIComponent).join('/')
 }
 
-/**
- * Maps one import of `fromPath` to an exact plugin file. `orca` and URLs are left for the import
- * map and CSP; any other bare name is refused, because there is no bundler to provide it.
- */
-export async function resolvePluginModuleSpecifier(
+type PluginModuleCandidates = { kind: 'candidates'; candidates: string[]; suffix: string }
+
+/** The files an import may name, most specific first, or what it resolves to without a lookup. */
+function pluginModuleSpecifierCandidates(
   fromPath: string,
-  specifier: string,
-  exists: PluginFileExists,
-  resolveAlias?: PluginFileAliasResolver
-): Promise<PluginModuleSpecifierResolution> {
+  specifier: string
+): PluginModuleSpecifierResolution | PluginModuleCandidates {
   if (isOrcaSpecifier(specifier) || isUrlSpecifier(specifier)) {
     return { kind: 'keep' }
   }
@@ -60,7 +57,33 @@ export async function resolvePluginModuleSpecifier(
   if (target === '..' || target.startsWith('../')) {
     return { kind: 'refuse', reason: `cannot import "${specifier}": it is outside the plugin` }
   }
-  const candidates = pluginModuleCandidatePaths(target.replace(/\/$/, ''))
+  return {
+    kind: 'candidates',
+    candidates: pluginModuleCandidatePaths(target.replace(/\/$/, '')),
+    suffix
+  }
+}
+
+const noSuchPluginFile = (specifier: string): PluginModuleSpecifierResolution => ({
+  kind: 'refuse',
+  reason: `cannot import "${specifier}": no such file in the plugin (tried ${PLUGIN_MODULE_RESOLVE_EXTENSIONS.join(', ')} and index files)`
+})
+
+/**
+ * Maps one import of `fromPath` to an exact plugin file. `orca` and URLs are left for the import
+ * map and CSP; any other bare name is refused, because there is no bundler to provide it.
+ */
+export async function resolvePluginModuleSpecifier(
+  fromPath: string,
+  specifier: string,
+  exists: PluginFileExists,
+  resolveAlias?: PluginFileAliasResolver
+): Promise<PluginModuleSpecifierResolution> {
+  const resolution = pluginModuleSpecifierCandidates(fromPath, specifier)
+  if (resolution.kind !== 'candidates') {
+    return resolution
+  }
+  const { candidates, suffix } = resolution
   // Why two passes: an alias of an earlier candidate must not displace a listed name.
   for (const candidate of candidates) {
     if (await exists(candidate)) {
@@ -75,8 +98,21 @@ export async function resolvePluginModuleSpecifier(
       }
     }
   }
-  return {
-    kind: 'refuse',
-    reason: `cannot import "${specifier}": no such file in the plugin (tried ${PLUGIN_MODULE_RESOLVE_EXTENSIONS.join(', ')} and index files)`
+  return noSuchPluginFile(specifier)
+}
+
+/** `resolvePluginModuleSpecifier` for synchronous module hooks, which have no alias lookup. */
+export function resolvePluginModuleSpecifierSync(
+  fromPath: string,
+  specifier: string,
+  exists: (relativePath: string) => boolean
+): PluginModuleSpecifierResolution {
+  const resolution = pluginModuleSpecifierCandidates(fromPath, specifier)
+  if (resolution.kind !== 'candidates') {
+    return resolution
   }
+  const found = resolution.candidates.find(exists)
+  return found === undefined
+    ? noSuchPluginFile(specifier)
+    : { kind: 'rewrite', specifier: relativeSpecifier(fromPath, found) + resolution.suffix }
 }
