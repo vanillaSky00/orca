@@ -34,7 +34,7 @@ describe('withConfiguredProxyEnv', () => {
     configureSettingsProxy()
     const env = withConfiguredProxyEnv({ no_proxy: 'corp.internal, localhost' })
 
-    const expectedNoProxy = 'corp.internal,localhost,10.0.0.0/8'
+    const expectedNoProxy = 'corp.internal,localhost,10.0.0.0/8,127.0.0.1,::1,[::1]'
     expect(env?.NO_PROXY).toBe(expectedNoProxy)
     expect(env?.no_proxy).toBe(expectedNoProxy)
   })
@@ -52,8 +52,8 @@ describe('withConfiguredProxyEnv', () => {
       HTTPS_PROXY: SETTINGS_PROXY,
       https_proxy: SETTINGS_PROXY,
       ALL_PROXY: SETTINGS_PROXY,
-      NO_PROXY: 'localhost,10.0.0.0/8',
-      no_proxy: 'localhost,10.0.0.0/8'
+      NO_PROXY: 'localhost,10.0.0.0/8,127.0.0.1,::1,[::1]',
+      no_proxy: 'localhost,10.0.0.0/8,127.0.0.1,::1,[::1]'
     })
 
     const winEnv = withConfiguredProxyEnv(
@@ -72,8 +72,8 @@ describe('withConfiguredProxyEnv', () => {
       HTTPS_PROXY: SETTINGS_PROXY,
       https_proxy: SETTINGS_PROXY,
       ALL_PROXY: SETTINGS_PROXY,
-      NO_PROXY: 'corp.internal,localhost,10.0.0.0/8',
-      no_proxy: 'corp.internal,localhost,10.0.0.0/8'
+      NO_PROXY: 'corp.internal,localhost,10.0.0.0/8,127.0.0.1,::1,[::1]',
+      no_proxy: 'corp.internal,localhost,10.0.0.0/8,127.0.0.1,::1,[::1]'
     })
     expect(winEnv && 'Https_Proxy' in winEnv).toBe(false)
     expect(winEnv && 'No_Proxy' in winEnv).toBe(false)

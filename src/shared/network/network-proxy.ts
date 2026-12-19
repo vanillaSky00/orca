@@ -36,6 +36,8 @@ export const PROXY_ENV_KEYS = [
 const NO_PROXY_ENV_KEYS = ['NO_PROXY', 'no_proxy'] as const
 /** Every variable the environment proxy readers below consult. */
 export const PROXY_ENVIRONMENT_KEYS: readonly string[] = [...PROXY_ENV_KEYS, ...NO_PROXY_ENV_KEYS]
+// Node's env proxy skips CIDR rules; its fetch matches `[::1]` and its http module `::1`.
+const NO_PROXY_LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'] as const
 
 function formatProxyUrl(url: URL): string {
   const auth =
@@ -152,10 +154,19 @@ export function buildConfiguredProxyEnv(
   }
   const bypassRules = normalizeProxyBypassRules(settings?.httpProxyBypassRules)
   // Explicit proxy settings must not inherit shell NO_PROXY; only the configured bypass field controls child-process exclusions.
-  const noProxy = bypassRules ? bypassRules.replaceAll(';', ',') : ''
+  const noProxy = noProxyForBypassRules(bypassRules)
   env.NO_PROXY = noProxy
   env.no_proxy = noProxy
   return env
+}
+
+// Like Chromium and Orca's own requests, children never proxy loopback unless `<-loopback>` says so.
+function noProxyForBypassRules(bypassRules: string): string {
+  const rules = bypassRules.split(';').filter(Boolean)
+  const loopback = rules.some((rule) => rule.toLowerCase() === '<-loopback>')
+    ? []
+    : NO_PROXY_LOOPBACK_HOSTS
+  return [...new Set([...rules, ...loopback])].join(',')
 }
 
 export function redactProxyUrl(value: string): string {

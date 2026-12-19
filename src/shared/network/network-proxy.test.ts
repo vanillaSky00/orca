@@ -1,5 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { getProxyBypassRulesFromEnvironment, getProxyUrlFromEnvironment } from './network-proxy'
+import {
+  buildConfiguredProxyEnv,
+  getProxyBypassRulesFromEnvironment,
+  getProxyUrlFromEnvironment
+} from './network-proxy'
+
+describe('buildConfiguredProxyEnv', () => {
+  it('spells loopback the way Node reads NO_PROXY unless the rules subtract it', () => {
+    const proxy = 'http://proxy.corp:3128'
+    expect(
+      buildConfiguredProxyEnv({
+        httpProxyUrl: proxy,
+        httpProxyBypassRules: 'localhost;127.0.0.0/8;::1'
+      }).NO_PROXY
+    ).toBe('localhost,127.0.0.0/8,::1,127.0.0.1,[::1]')
+    expect(
+      buildConfiguredProxyEnv({ httpProxyUrl: proxy, httpProxyBypassRules: '<-loopback>' }).no_proxy
+    ).toBe('<-loopback>')
+  })
+})
 
 describe('getProxyUrlFromEnvironment', () => {
   it('reads a scheme-less proxy value as the same HTTP proxy as its http:// spelling', () => {

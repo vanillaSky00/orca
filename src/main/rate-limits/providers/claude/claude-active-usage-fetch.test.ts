@@ -113,7 +113,7 @@ it('follows the proxy Claude picks over the env Orca launches it with', async ()
   expect(await routedProxies(orcaProxy)).toEqual([])
   writeSettings(join(configDir, 'settings.json'), { https_proxy: 'http://127.0.0.1:7890' })
   expect(await routedProxies(orcaProxy)).toEqual([
-    { httpProxyUrl: 'http://127.0.0.1:7890', httpProxyBypassRules: '' }
+    { httpProxyUrl: 'http://127.0.0.1:7890', httpProxyBypassRules: 'localhost;127.0.0.1;::1;[::1]' }
   ])
   // Claude ignores ALL_PROXY.
   writeSettings(join(configDir, 'settings.json'), { ALL_PROXY: 'http://127.0.0.1:7890' })
@@ -124,7 +124,7 @@ it("lets an uppercase settings proxy replace Orca's on Windows, where env names 
   setPlatform('win32')
   writeSettings(join(configDir, 'settings.json'), { HTTPS_PROXY: 'http://127.0.0.1:7890' })
   expect(await routedProxies(orcaProxy)).toEqual([
-    { httpProxyUrl: 'http://127.0.0.1:7890', httpProxyBypassRules: '' }
+    { httpProxyUrl: 'http://127.0.0.1:7890', httpProxyBypassRules: 'localhost;127.0.0.1;::1;[::1]' }
   ])
 })
 
