@@ -8,6 +8,10 @@ import {
   botRequestAnswerRef,
   botRequestSenderName
 } from '../../../../../bots/bot-request-view'
+import {
+  botRequestToldNoAnswer,
+  withLateAnswerNote
+} from '../../../../../bots/bot-request-late-answer'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import { loadBotSubsystems } from '../../../../construction/bot-subsystems-slot'
 import { awaitsAnswer } from '../../../../../bots/bot-request-policy'
@@ -44,6 +48,7 @@ export function botAnswerOf(
       `That was status from ${botRequestSenderName(record, original.from_handle)}, for your information, so there is nothing to answer and nothing was sent.`
     )
   }
+  const before = db.getBotRequestOutcome(original.id)
   const answer = db.recordBotAnswer(original.id)
   // A group room's request is answered once, as its room shows it.
   if (!answer && record.group) {
@@ -60,10 +65,12 @@ export function botAnswerOf(
   }
   // A later reply (the result after an acceptance) is an answer too: the asker reads it the same way,
   // and the card shows the newest. Only the first records the outcome.
+  const view = botAnswerView(record, answer?.posted ?? false, shownInRoom)
   return {
     botAnswer: {
       requestId: original.id,
-      view: botAnswerView(record, answer?.posted ?? false, shownInRoom)
+      // An answer after a no-answer notice says that notice no longer holds.
+      view: botRequestToldNoAnswer(record, before) ? withLateAnswerNote(view, record) : view
     }
   }
 }
