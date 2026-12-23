@@ -239,6 +239,9 @@ export class RuntimeMobileNotificationController {
     this.dispatch({ type: 'dismiss', notificationId })
   }
 
+  /** Live deliveries whose id starts with `prefix`, for alerts their producer retires. */
+  liveNotificationIds = (prefix: string) => this.dismissalStore?.liveIds(prefix) ?? []
+
   private retireDelivery(delivery: DeliveredNotificationIdentity): void {
     this.dispatch({
       type: 'dismiss',

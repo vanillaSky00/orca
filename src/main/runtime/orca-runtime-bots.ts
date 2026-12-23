@@ -37,7 +37,7 @@ import type { BotChatTreeIndex } from '../bots/bot-chat-tree-index'
 import { BotChatTreeWorkerCache } from '../bots/bot-chat-tree-worker-cache'
 import { pairedBotRosterCache } from '../bots/paired-bot-rosters'
 import type { DispatchRowChange } from './orchestration/db/worker-status-notice'
-import { runtimeBotItems } from '../bots/runtime-bot-items'
+import { retiringBotItemAsks, runtimeBotItems } from '../bots/runtime-bot-items'
 import { botItemOfReport } from '../bots/bot-item-report-fact'
 import { botItemOwnerOfMail } from '../bots/bot-item-owner-admission'
 import { UnsettledBotSessions } from '../bots/bot-unsettled-sessions'
@@ -241,7 +241,7 @@ export abstract class OrcaRuntimeWithBots extends OrcaRuntimeWithBotTeamShare {
     bots: () => this.bots.list(),
     store: () => this.store,
     // Closed items also go to each bot's memory/journal/.
-    notify: (scope) => this.botJournal(scope),
+    notify: retiringBotItemAsks(this.mobileNotifications, this, this.botJournal),
     sendMail: (mail) => this.botSessions.sendItemMail(mail),
     orchestrationDb: () => this.getExistingOrchestrationDb()
   })

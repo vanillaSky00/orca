@@ -8,6 +8,7 @@ import type { RuntimeStore } from '../runtime/construction/runtime-store-contrac
 import { createCanonicalOrcaSessionResolver } from '../runtime/orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { readAgentSessionRecordStore } from '../runtime/orchestration/addressing/session-lineage/structured-session-lineage'
 import { BotItemsHost, type BotItemsHostDeps } from './bot-items-runtime'
+import { retireSettledBotItemAsks, type BotItemAskNotices } from './bot-item-question-notice'
 import { installBotItemSlackQuestionCardsReader } from './bot-item-question-origin-card'
 import { BotItemNumbers } from './bot-item-numbers'
 import {
@@ -21,6 +22,22 @@ import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import type { BotWorkRuntime } from './bot-work-runtime'
 import type { BotsDbWorkerClient } from './db-worker/bots-db-worker-client'
 import type { OrchestrationDb } from '../runtime/orchestration/db/orchestration-db'
+
+/** The items notice, which then retires the ask pushes of changed items that no longer Need you. */
+export function retiringBotItemAsks(
+  notices: BotItemAskNotices,
+  runtime: { botItems: Pick<BotItemsHost, 'store'> },
+  notify: (scope: BotChangeScope) => void
+): (scope: BotChangeScope) => void {
+  const statusOf = async (uid: string) =>
+    (await runtime.botItems.store(false).get(uid))?.status ?? null
+  return (scope) => {
+    notify(scope)
+    retireSettledBotItemAsks(notices, statusOf, scope).catch((error: unknown) =>
+      console.warn('[bots] items: retiring an ask push failed', error)
+    )
+  }
+}
 
 /** The runtime's items host, reading its store, records and bots per call. */
 export function runtimeBotItems(runtime: {

@@ -160,6 +160,12 @@ export class MobileNotificationDismissalStore {
       .map(toDeliveredNotificationRecord)
   }
 
+  liveIds(prefix: string): string[] {
+    return this.liveDeliveries().flatMap(({ notificationId: id }) =>
+      id.startsWith(prefix) ? [id] : []
+    )
+  }
+
   liveQuestionDeliveriesForSession(sessionId: string): readonly DeliveredNotificationRecord[] {
     return this.questionIndex.liveForSession(this.entries, sessionId)
   }

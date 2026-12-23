@@ -96,7 +96,13 @@ export async function writeResult(
     )
     const owner = runtime.bots.list().find((bot) => bot.id === record.ownerBotId)
     notifyBotItemQuestion(
-      runtimeBotOwnerNotice(runtime),
+      {
+        ...runtimeBotOwnerNotice(runtime),
+        askNotices: {
+          liveNotificationIds: (prefix) => runtime.liveMobileNotificationIds(prefix),
+          dismiss: (id) => runtime.dismissMobileNotification(id)
+        }
+      },
       owner,
       item!,
       write,
