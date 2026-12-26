@@ -48,7 +48,7 @@ export function splitAgentBrowserCommandLine(
   return args
 }
 
-// agent-browser's global options (0.39 through 0.43). It reads them anywhere in argv, even after
+// agent-browser's global options (0.39 through 0.45.1). It reads them anywhere in argv, even after
 // a command, and they choose the browser, session and launch, which Orca owns.
 const GLOBAL_OPTIONS = new Set([
   '--action-policy',
@@ -58,6 +58,7 @@ const GLOBAL_OPTIONS = new Set([
   '--args',
   '--auto-connect',
   '--ca-cert',
+  '--capabilities',
   '--capture',
   '--cdp',
   '--cdp-headers',
@@ -83,6 +84,7 @@ const GLOBAL_OPTIONS = new Set([
   '--input-mode',
   '--json',
   '--max-output',
+  '--max-sessions',
   '--model',
   '--namespace',
   '--no-auto-connect',
@@ -90,6 +92,7 @@ const GLOBAL_OPTIONS = new Set([
   '--no-ca-cert',
   '--no-pin-tab',
   '--no-webmcp',
+  '--observe',
   '--offline',
   '--pin-tab',
   '--profile',
@@ -109,6 +112,7 @@ const GLOBAL_OPTIONS = new Set([
   '--screenshot-quality',
   '--session',
   '--session-name',
+  '--smooth-scrolling',
   '--state',
   '--use-system-ca',
   '--user-agent',
@@ -127,12 +131,14 @@ const COOKIE_CLEAR_HINT =
 
 // Commands that leave Orca's page: connect/tab/window/close retarget or create targets behind
 // Orca's tab model; inspect opens the system browser; stream serves an unguarded command relay;
-// auth types agent-browser's saved logins into any URL; the rest act on the machine.
+// auth types agent-browser's saved logins into any URL; poppy runs a shell authorizer in its own
+// browser context; the rest act on the machine.
 const REFUSED_COMMANDS = new Map<string, string>([
   ['connect', NOT_THE_PAGE],
   ['inspect', NOT_THE_PAGE],
   ['stream', NOT_THE_PAGE],
   ['auth', NOT_THE_PAGE],
+  ['poppy', NOT_THE_PAGE],
   ['tab', TAB_HINT],
   ['window', TAB_HINT],
   ['close', TAB_HINT],

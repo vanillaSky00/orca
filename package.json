@@ -315,7 +315,7 @@
     "@xterm/addon-webgl": "workspace:*",
     "@xterm/headless": "workspace:*",
     "@xterm/xterm": "workspace:*",
-    "agent-browser": "0.45.0",
+    "agent-browser": "0.45.1",
     "bun": "1.5.0",
     "chardet": "2.2.0",
     "class-variance-authority": "^0.7.1",
