@@ -21,32 +21,37 @@ describe('CSV text mutations', () => {
     ).toThrow('Table edits must stay below 1 MiB')
     expect(document.source).toBe('header\nfirst\nsecond')
   })
-  it('keeps decimal commas in their cells when an edited header would change the detected delimiter', () => {
+  it('keeps commas in their cells when an edited header would change the detected delimiter', () => {
     const document = parseCsvTextDocument(
-      '\ufeff\r\nItem;Price\r\nTea;1,50\r\nCoffee;2,75\r\n',
+      '\ufeff\r\nItem;Note\r\nTea;green, loose\r\nCoffee;black, ground\r\n',
       ';'
     )
     const result = mutateCsvTextDocument(document, {
       kind: 'cells',
-      edits: [{ row: 1, column: 1, value: 'Price, EUR' }]
+      edits: [{ row: 1, column: 1, value: 'Note, short' }]
     })
-    expect(result).toBe('\ufeff\r\nItem;"Price, EUR"\r\nTea;1,50\r\nCoffee;2,75\r\n')
+    expect(result).toBe(
+      '\ufeff\r\nItem;"Note, short"\r\nTea;green, loose\r\nCoffee;black, ground\r\n'
+    )
     expect(parseCsv(result, detectCsvDelimiter('orders.csv', result)).rows.slice(1)).toEqual([
-      ['Item', 'Price, EUR'],
-      ['Tea', '1,50'],
-      ['Coffee', '2,75']
+      ['Item', 'Note, short'],
+      ['Tea', 'green, loose'],
+      ['Coffee', 'black, ground']
     ])
   })
-  it('keeps untouched decimal commas in their cells when a data edit would change the detected delimiter', () => {
-    const document = parseCsvTextDocument('\ufeffPrice, EUR;Item\r\n1,50;Tea\r\n2;Coffee\r\n', ';')
+  it('keeps untouched commas in their cells when a data edit would change the detected delimiter', () => {
+    const document = parseCsvTextDocument(
+      '\ufeffNote, short;Item\r\ngreen, loose;Tea\r\nblack;Coffee\r\n',
+      ';'
+    )
     const result = mutateCsvTextDocument(document, {
       kind: 'cells',
-      edits: [{ row: 2, column: 0, value: '2,75' }]
+      edits: [{ row: 2, column: 0, value: 'black, ground' }]
     })
-    expect(result).toBe('\ufeffPrice, EUR;Item\r\n1,50;Tea\r\n"2,75";Coffee\r\n')
-    expect(parseCsv(result, detectCsvDelimiter('prices.csv', result)).rows.slice(1)).toEqual([
-      ['1,50', 'Tea'],
-      ['2,75', 'Coffee']
+    expect(result).toBe('\ufeffNote, short;Item\r\ngreen, loose;Tea\r\n"black, ground";Coffee\r\n')
+    expect(parseCsv(result, detectCsvDelimiter('notes.csv', result)).rows.slice(1)).toEqual([
+      ['green, loose', 'Tea'],
+      ['black, ground', 'Coffee']
     ])
   })
   it('quotes a remaining ambiguous column so reopening Auto does not split its values', () => {

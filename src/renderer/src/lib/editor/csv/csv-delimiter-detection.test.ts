@@ -14,6 +14,18 @@ it('keeps a comma in a semicolon CSV header when only semicolons form consistent
   ])
 })
 
+it('keeps semicolon on a header tie when data-row commas line up only as decimal commas', () => {
+  const source = 'Item;Price, EUR\nTea;1,50\nCoffee;2,75\n'
+  const delimiter = detectCsvDelimiter('prices.csv', source)
+
+  expect(delimiter).toBe(';')
+  expect(parseCsv(source, delimiter).rows).toEqual([
+    ['Item', 'Price, EUR'],
+    ['Tea', '1,50'],
+    ['Coffee', '2,75']
+  ])
+})
+
 it('ignores the cut-off last record of a truncated prefix when breaking a header tie', () => {
   const source = `a;b,c\nx;${'y'.repeat(70_000)},z\n1,2\n3,4\n`
   const prefix = source.slice(0, 64 * 1024)

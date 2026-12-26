@@ -52,9 +52,18 @@ export function detectCsvDelimiter(
       : ';'
   }
 
+  // Commas that line up in the data rows only as decimal commas (1,25) are cell content.
+  const existingFormsColumns =
+    existingConsistent &&
+    !(
+      existingDelimiter === ',' &&
+      appearsOnlyInHeader(
+        sampleCsvDelimiterCounts(text, ',', truncated, { ignoreDecimalCommas: true })
+      )
+    )
   // Break a header tie only when semicolon, not the existing delimiter, forms consistent columns.
   if (
-    existingConsistent ||
+    existingFormsColumns ||
     !hasConsistentCsvColumns(sampleCsvDelimiterCounts(text, ';', truncated))
   ) {
     return existingDelimiter
