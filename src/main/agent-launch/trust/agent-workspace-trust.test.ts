@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { parse as parseToml } from 'smol-toml'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyAgentWorkspaceTrust } from './agent-workspace-trust'
 import { toClaudeTrustKey } from '../../claude/configuration/claude-folder-trust-file'
@@ -107,6 +108,38 @@ describe('applyAgentWorkspaceTrust', () => {
     expect(projects[forgedParentKey]).toBeUndefined()
     expect(projects[forgedWorktreeKey]).toEqual({ hasTrustDialogAccepted: true })
     expect(projects[forgedWorktreesParentKey]).toBeUndefined()
+  })
+
+  it('trusts a Grok worktree by its main checkout without overriding a declined folder', async () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'orca-grok-trust-')))
+    tempDirs.push(dir)
+    const childHome = join(dir, 'home')
+    const mainRepo = join(dir, 'main-repo')
+    const wt = join(dir, 'linked-wt')
+    const declined = join(dir, 'declined')
+    mkdirSync(join(childHome, '.grok'), { recursive: true })
+    mkdirSync(declined)
+    makeLinkedWorktree(mainRepo, wt)
+    const store = join(childHome, '.grok', 'trusted_folders.toml')
+    const existing = `# user note\n[folders.${JSON.stringify(declined)}]\ntrusted = false\ndecided_at = 1\n`
+    writeFileSync(store, existing)
+    const ctx = {
+      env: { HOME: childHome, USERPROFILE: childHome },
+      envIsComplete: true,
+      claudeAuth: null,
+      wslDistro: null,
+      connectionId: null
+    } as const
+
+    await applyAgentWorkspaceTrust('grok', wt, ctx)
+    await applyAgentWorkspaceTrust('grok', declined, ctx)
+
+    const text = readFileSync(store, 'utf-8')
+    expect(text.startsWith(existing)).toBe(true)
+    expect(parseToml(text).folders).toEqual({
+      [declined]: { trusted: false, decided_at: 1 },
+      [mainRepo]: { trusted: true, decided_at: expect.any(Number) }
+    })
   })
 
   it.skipIf(process.platform === 'win32')(
